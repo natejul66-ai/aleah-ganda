@@ -22,7 +22,7 @@ svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke
 .nav>button:first-child{flex:1;min-width:0;display:flex;align-items:center;gap:16px;padding:0 12px 0 24px;height:100%;text-align:left}
 .nav span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.nav b{font-size:12px}.nav .ib{width:28px;height:28px}
 .sidebar h3{display:flex;justify-content:space-between;align-items:center;margin:14px 0 4px 24px;font-size:14px;min-height:32px}
-@media(min-width:801px){.collapsed .sidebar{width:72px}.collapsed .sidebar span,.collapsed .sidebar b,.collapsed .sidebar h3,.collapsed .nav .ib{display:none}.collapsed .compose-btn{padding:0;width:56px;justify-content:center}}
+@media(min-width:1101px){.collapsed .sidebar{width:72px}.collapsed .sidebar span,.collapsed .sidebar b,.collapsed .sidebar h3,.collapsed .nav .ib{display:none}.collapsed .compose-btn{padding:0;width:56px;justify-content:center}}
 .main{flex:1;min-width:0;background:var(--surface);border-radius:16px;margin:0 12px 8px 0;display:flex;flex-direction:column;overflow:hidden}
 .toolbar{display:flex;align-items:center;gap:2px;min-height:48px;padding:0 8px;border-bottom:1px solid var(--line);overflow-x:auto;flex:none}
 .sep{width:12px;flex:none}.grow{flex:1}.count{color:var(--muted);font-size:12px;white-space:nowrap}
@@ -160,3 +160,12 @@ body.music-open .bar{display:none!important}body.music-open .player-full{bottom:
   .head-actions{flex:0 0 auto;margin-left:0}
 }
 @media(max-width:420px){.brand-logo{width:28px;height:22px}.header{padding:0 5px;gap:3px}.search{height:42px;padding:0 3px}.search input{font-size:14px}}
+
+/* User-written Aleah letters are easy to identify in the inbox and reader. */
+.letter-chip {
+  color: #174ea6;
+  background: #e8f0fe;
+  border: 1px solid #d2e3fc;
+  font-weight: 700;
+  letter-spacing: .35px;
+}
