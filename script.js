@@ -15,7 +15,7 @@ const P = {
   apps: 'M5 5h.1M12 5h.1M19 5h.1M5 12h.1M12 12h.1M19 12h.1M5 19h.1M12 19h.1M19 19h.1', edit: 'M4 20h4L20 8l-4-4L4 16zM14 6l4 4',
   inbox: 'M4 4h16v16H4zM4 13h5l1.5 3h3L15 13h5', star: 'M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.8 6.8 19.6l1-5.8L3.500 9.7l5.900-.8z',
   clock: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2', send: 'M3 4l18 8-18 8 3-8zM6 12h8', file: 'M6 3h8l4 4v14H6zM14 3v4h4',
-  mark: 'M4 6h11l5 6-5 6H4l4-6z', calendar: 'M4 5h16v15H4zM4 10h16M8 3v4M16 3v4', mail: 'M3 5h18v14H3zM3 6l9 7 9-7',
+  mark: 'M4 6h11l5 6-5 6H4l4-6z', calendar: 'M4 5h16v15H4zM4 10h16M8 3v4M16 3v4', bag: 'M5 8h14l1 13H4L5 8zM9 8V6a3 3 0 0 1 6 0v2', mail: 'M3 5h18v14H3zM3 6l9 7 9-7',
   spam: 'M8 3h8l5 5v8l-5 5H8l-5-5V8zM12 8v5M12 16v.1', trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13', tag: 'M3 4h8l10 10-7 7L4 11zM8 8v.1',
   users: 'M9 11a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7zM3 20c0-4 2.500-6 6-6s6 2 6 6M16 5a3 3 0 0 1 0 6M18 14c2 1 3 3 3 6',
   percent: 'M6 18L18 6M7 7v.1M17 17v.1', info: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 11v6M12 7v.1', plus: 'M12 5v14M5 12h14',
@@ -66,17 +66,61 @@ if (savedMail && Store.get('seedVersion', 0) < 2) {
   db.labels = [...new Set([...(db.labels || []), ...SEED.labels])];
   Store.set('seedVersion', 2);
 } else if (!savedMail) Store.set('seedVersion', 2);
+// Install the user's first ten finished letters into the existing 30 slots.
+if (Store.get('seedVersion', 0) < 3) {
+  const seededLetters = SEED.messages.filter(m => m.letterSlot).sort((a, b) => a.slotNumber - b.slotNumber);
+  seededLetters.forEach(seed => {
+    let existing = db.messages.find(m => m.letterSlot && m.slotNumber === seed.slotNumber);
+    if (!existing) {
+      db.messages.push(clone(seed));
+      return;
+    }
+    existing.subject = seed.subject;
+    existing.to = seed.to;
+    existing.letter = true;
+    existing.letterSlot = true;
+    if (seed.slotNumber <= 10) {
+      existing.body = seed.body;
+      existing.unread = true;
+    }
+  });
+  Store.set('mail', db);
+  Store.set('seedVersion', 3);
+}
+// Apply the Ken/Gmail identity update and remove unused letter slots 11-30
+// from both fresh installs and browsers that already saved the previous seed.
+if (Store.get('seedVersion', 0) < 4) {
+  db.profile = { ...(db.profile || {}), name: 'Ken Derrek Oribe', email: 'ken.derrek.oribe@gmail.com' };
+  db.messages = (db.messages || []).filter(message => !(message.letterSlot && Number(message.slotNumber) > 10));
+  db.messages.forEach(message => {
+    if (message.from === 'Alex Rivera' || message.email === 'alex.rivera@inkwell.example' || message.email === 'alex.rivera@gmail.com') {
+      message.from = 'Ken Derrek Oribe';
+      message.email = 'ken.derrek.oribe@gmail.com';
+    }
+    if (message.email && message.email.includes('@')) message.email = message.email.replace(/@[A-Za-z0-9.-]+$/, '@gmail.com');
+    if (typeof message.to === 'string') message.to = message.to.replace(/([A-Za-z0-9._%+-]+)@[A-Za-z0-9.-]+/g, '$1@gmail.com');
+  });
+  Store.set('mail', db);
+  Store.set('seedVersion', 4);
+}
 let prefs = Object.assign({ density: 'default', collapsed: false, view: 'inbox', tab: 'primary' }, Store.get('prefs', {}));
+// First desktop visit starts with the full Gmail navigation visible. Preserve
+// the user's choice after they explicitly collapse or expand it.
+if (window.matchMedia('(min-width: 801px)').matches && !Store.get('desktopNavTouched', false)) {
+  prefs.collapsed = false;
+  Store.set('prefs', prefs);
+}
 const ui = { open: null, query: '', filter: null, selected: new Set(), editing: false, page: 0 };
 const PAGE = 50;
+let moreExpanded = false;
 const save = () => { Store.set('mail', db); Store.set('prefs', prefs); };
 
 const FOLDERS = [
   ['inbox', 'Inbox', 'inbox'], ['starred', 'Starred', 'star'], ['snoozed', 'Snoozed', 'clock'], ['sent', 'Sent', 'send'],
-  ['drafts', 'Drafts', 'file'], ['important', 'Important', 'mark'], ['scheduled', 'Scheduled', 'calendar'], ['all', 'All Mail', 'mail'],
-  ['spam', 'Spam', 'spam'], ['trash', 'Trash', 'trash'], ['tasks', 'Tasks', 'task']
+  ['scheduled', 'Scheduled', 'calendar'], ['drafts', 'Drafts', 'file'], ['purchases', 'Purchases', 'bag'], ['important', 'Important', 'mark'],
+  ['all', 'All Mail', 'mail'], ['spam', 'Spam', 'spam'], ['trash', 'Trash', 'trash'], ['tasks', 'Tasks', 'task']
 ];
-const CATS = [['primary', 'Primary', 'inbox'], ['promotions', 'Promotions', 'percent'], ['social', 'Social', 'users'], ['updates', 'Updates', 'info']];
+const CATS = [['primary', 'Primary', 'inbox'], ['promotions', 'Promotions', 'tag'], ['social', 'Social', 'users'], ['updates', 'Updates', 'info']];
 
 const byId = id => db.messages.find(m => m.id === id);
 const live = m => !['trash', 'spam'].includes(m.folder);
@@ -182,13 +226,16 @@ function dialog(title, body, ok = 'OK', onOk, cancel = true) {
 function renderSidebar() {
   const count = v => db.messages.filter(m => inView(m, v) && (v === 'drafts' || v === 'scheduled' || m.unread)).length;
   const item = (v, name, ic, extra = '') => {
-    const c = ['inbox', 'drafts', 'spam', 'scheduled', 'snoozed'].includes(v) || v.startsWith('cat:') ? count(v) : 0;
+    const c = ['inbox', 'drafts', 'spam', 'scheduled', 'snoozed'].includes(v) ? count(v) : 0;
     return `<div class="nav ${prefs.view === v && !ui.query && !ui.filter ? 'on' : ''}"><button data-view="${esc(v)}" title="${esc(name)}">${icon(ic)}<span>${esc(name)}</span><b>${c || ''}</b></button>${extra}</div>`;
   };
+  const primary = FOLDERS.slice(0, 7).map(f => item(...f)).join('');
+  const more = FOLDERS.slice(7).map(f => item(...f)).join('')
+    + `<div class="nav"><button data-act="music" title="Music">${icon('music')}<span>Music</span></button></div>`;
   $('#sidebar').innerHTML = `<button class="compose-btn" data-act="compose">${icon('edit')}<span>Compose</span></button>`
-    + FOLDERS.map(f => item(...f)).join('')
-    + `<div class="nav"><button data-act="music" title="Music">${icon('music')}<span>Music</span><b></b></button></div>`
-    + '<h3>Categories</h3>' + CATS.map(c => item('cat:' + c[0], c[1], c[2])).join('')
+    + primary
+    + `<div class="nav more-toggle"><button data-act="toggleMore" aria-expanded="${moreExpanded}" title="${moreExpanded ? 'Show fewer folders' : 'Show more folders'}">${icon(moreExpanded ? 'up' : 'down')}<span>${moreExpanded ? 'Less' : 'More'}</span></button></div>`
+    + (moreExpanded ? `<div class="more-folders">${more}</div>` : '')
     + `<h3>Labels ${btn('newLabel', 'plus', 'Create label')}</h3>`
     + db.labels.map(l => item('label:' + l, l, 'tag', btn('labelMenu', 'more', 'Label options', `data-label="${esc(l)}"`))).join('');
 }
@@ -233,7 +280,7 @@ function renderList(list) {
       <button class="ib star ${m.starred ? 'on' : ''}" data-act="star" data-id="${m.id}" title="${m.starred ? 'Unstar' : 'Star'}">${icon('star', m.starred)}</button>
       <button class="ib imp ${m.important ? 'on' : ''}" data-act="important" data-id="${m.id}" title="${m.important ? 'Mark not important' : 'Mark important'}">${icon('mark', m.important)}</button>
       <span class="who">${who}</span>
-      <span class="line">${m.labels.map(l => `<i class="chip">${esc(l)}</i>`).join('')}<span class="subj">${esc(m.subject || '(no subject)')}</span><span class="snip"> - ${esc((m.letterSlot && !m.body ? 'Blank letter. Open to write.' : m.body).replace(/\s+/g, ' ').slice(0, 140))}</span></span>
+      <span class="line">${m.letterSlot ? '<i class="chip letter-chip">LETTER</i>' : ''}${m.labels.map(l => `<i class="chip">${esc(l)}</i>`).join('')}<span class="subj">${esc(m.subject || '(no subject)')}</span><span class="snip"> - ${esc((m.letterSlot && !m.body ? 'Blank letter. Open to write.' : m.body).replace(/\s+/g, ' ').slice(0, 140))}</span></span>
       <span class="when">${fmtDate(m.folder === 'scheduled' ? m.scheduledAt : snoozed(m) ? m.snoozedUntil : m.date)}</span>
       <span class="hover">${(['trash', 'spam'].includes(m.folder) ? [['restore', 'restore', 'Restore'], ['delete', 'trash', 'Delete']] : [['archive', 'archive', 'Archive'], ['delete', 'trash', 'Delete'], ['toggleRead', m.unread ? 'mail' : 'unread', m.unread ? 'Mark as read' : 'Mark as unread'], ['snooze', 'clock', 'Snooze']]).map(([a, i, t]) => btn('row', i, t, `data-do="${a}" data-id="${m.id}"`)).join('')}</span></li>`;
   }).join('') + '</ul>';
@@ -242,7 +289,7 @@ function renderReader(m) {
   const head = `<div class="r-actions">${btn('edit', 'pen', m.letterSlot ? 'Edit letter' : 'Edit text')}${btn('print', 'print', 'Print')}${btn('readerMore', 'more', 'More')}</div>`;
   if (ui.editing) return `<article class="reader"><form id="editForm"><input name="subject" value="${esc(m.subject)}" aria-label="Subject">${formatBar()}<div class="editor" id="editBox" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Message text">${htmlOf(m)}</div><div class="r-foot"><button class="primary">Save</button><button type="button" class="pill" data-act="cancelEdit">Cancel</button></div></form></article>`;
   return `<article class="reader">
-    <div class="r-title"><h1>${esc(m.subject || '(no subject)')}</h1>${m.labels.map(l => `<i class="chip">${esc(l)}</i>`).join('')}${head}</div>
+    <div class="r-title"><h1>${esc(m.subject || '(no subject)')}</h1>${m.letterSlot ? '<i class="chip letter-chip">LETTER</i>' : ''}${m.labels.map(l => `<i class="chip">${esc(l)}</i>`).join('')}${head}</div>
     <div class="r-meta"><span class="face">${esc(m.from[0] || '?')}</span><div><div><b>${esc(m.from)}</b> <small>&lt;${esc(m.email)}&gt;</small></div><small>to ${esc(m.to === 'me' ? `me (${db.profile.email})` : m.to)}${m.cc ? ', cc ' + esc(m.cc) : ''}${m.bcc ? ', bcc ' + esc(m.bcc) : ''}</small></div>
       <span class="grow"></span><small class="r-date">${fmtDate(m.date, true)}</small>
       <button class="ib star ${m.starred ? 'on' : ''}" data-act="star" data-id="${m.id}" title="Star">${icon('star', m.starred)}</button>${btn('reply', 'reply', 'Reply')}</div>
@@ -295,7 +342,7 @@ function openMessage(id) {
 }
 function go(view) {
   Object.assign(ui, { open: null, query: '', filter: null, editing: false, page: 0 }); ui.selected.clear();
-  prefs.view = view; $('#q').value = ''; document.body.classList.remove('drawer'); save(); render();
+  prefs.view = view; $('#q').value = ''; setDrawer(false, true); save(); render();
 }
 function newLabel(then) {
   dialog('New label', '<label>Label name<input name="name" required maxlength="30" autofocus></label>', 'Create', f => {
@@ -316,18 +363,61 @@ function resetData() {
   dialog('Restore sample data?', '<p>Your messages, edits, labels, playlists and settings in this browser will be replaced with the originals.</p>', 'Restore', () => { Store.clear(); window.resetting = true; location.reload(); });
 }
 
+const drawerLayout = window.matchMedia('(max-width: 800px)');
+let drawerReturnFocus = null;
+
+function setDrawer(open, restoreFocus = false) {
+  const mobile = drawerLayout.matches;
+  const sidebar = $('#sidebar');
+  const trigger = $('[data-act="menu"]');
+  const isOpen = mobile && Boolean(open);
+
+  document.body.classList.toggle('drawer', isOpen);
+  trigger?.setAttribute('aria-expanded', String(isOpen));
+
+  // On desktop the sidebar is part of the normal page layout.
+  sidebar?.setAttribute('aria-hidden', String(mobile && !isOpen));
+
+  if (isOpen) {
+    drawerReturnFocus = document.activeElement;
+    requestAnimationFrame(() => {
+      if (!document.body.classList.contains('drawer')) return;
+      const first = sidebar?.querySelector('button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])');
+      first?.focus();
+    });
+  } else if (restoreFocus && drawerReturnFocus instanceof HTMLElement) {
+    drawerReturnFocus.focus();
+    drawerReturnFocus = null;
+  }
+}
+
+drawerLayout.addEventListener('change', () => {
+  setDrawer(false);
+});
+
 const actions = {
-  music() { document.body.classList.remove('drawer'); window.Player.expand(true); },
+  music() { setDrawer(false, true); window.Player.expand(true); },
+  toggleMore() { moreExpanded = !moreExpanded; renderSidebar(); },
   row(el) {
     const { do: what, id } = el.dataset;
     ui.selected = new Set([id]);
     if (what === 'toggleRead') { const m = byId(id), was = m.unread; apply(x => x.unread = !was, was ? 'Marked as read' : 'Marked as unread'); }
     else actions[what](el);
   },
-  menu() { if (innerWidth <= 800) document.body.classList.toggle('drawer'); else { prefs.collapsed = !prefs.collapsed; save(); render(); } },
-  closeMenu() { document.body.classList.remove('drawer'); },
+  menu() {
+    if (drawerLayout.matches) {
+      setDrawer(!document.body.classList.contains('drawer'));
+    } else {
+      setDrawer(false);
+      prefs.collapsed = !prefs.collapsed;
+      Store.set('desktopNavTouched', true);
+      save();
+      render();
+    }
+  },
+  closeMenu() { setDrawer(false, true); },
   home() { go('inbox'); },
-  compose() { document.body.classList.remove('drawer'); openCompose(); },
+  compose() { setDrawer(false, true); openCompose(); },
   back() { ui.open = null; ui.editing = false; render(); },
   refresh() { tick(); render(); toast('Mailbox is up to date'); },
   star(el) { const m = byId(el.dataset.id); m.starred = !m.starred; save(); render(); },
@@ -391,6 +481,7 @@ const actions = {
     { label: 'Help', run: actions.help },
     { label: 'Restore original sample data', run: resetData }]); },
   apps(el) { menu(el, [{ head: 'Apps' }, { label: 'Mail', run: () => go('inbox') }, { label: 'Tasks', run: () => go('tasks') }, { label: 'Music library', run: () => window.Player.expand(true) }, { label: 'Write a new message', run: () => openCompose() }]); },
+  railApp(el) { const name = el.dataset.app || 'Google app'; dialog(name, `<p>${esc(name)} is shown as a Gmail-style shortcut in this local demo. No external Google account or ${esc(name)} service is connected.</p>`, 'Close', null, false); },
   profile() { dialog('Your profile', `<label>Name<input name="name" value="${esc(db.profile.name)}" required></label><label>Display address<input name="email" type="email" value="${esc(db.profile.email)}" required></label><p><small>Local only. No sign-in and no password.</small></p>`, 'Save', f => { db.profile = { name: f.get('name'), email: f.get('email') }; save(); render(); toast('Profile saved'); }); }
 };
 function exportBackup() {
@@ -486,6 +577,19 @@ document.addEventListener('change', e => { const id = e.target.dataset?.sel; if 
 $('#searchForm').onsubmit = e => { e.preventDefault(); ui.query = $('#q').value.trim(); ui.open = null; render(); };
 $('#q').oninput = e => { ui.query = e.target.value.trim(); ui.open = null; ui.page = 0; ui.selected.clear(); render(); };
 document.addEventListener('keydown', e => {
+  if (e.key === 'Tab' && drawerLayout.matches && document.body.classList.contains('drawer')) {
+    const sidebar = $('#sidebar');
+    const focusable = [...(sidebar?.querySelectorAll('a[href],button:not([disabled]),input:not([disabled]),[tabindex]:not([tabindex="-1"])') || [])]
+      .filter(el => el.getClientRects().length);
+    if (focusable.length) {
+      const first = focusable[0], last = focusable[focusable.length - 1];
+      if (e.shiftKey && (document.activeElement === first || !sidebar.contains(document.activeElement))) {
+        e.preventDefault(); last.focus();
+      } else if (!e.shiftKey && (document.activeElement === last || !sidebar.contains(document.activeElement))) {
+        e.preventDefault(); first.focus();
+      }
+    }
+  }
   if ($('#dialog').open) return;
   const typing = /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || e.target.isContentEditable || window.Player?.isExpanded();
   if (e.key === 'Escape') {
@@ -493,7 +597,7 @@ document.addEventListener('keydown', e => {
     else if (window.Player?.isExpanded()) window.Player.expand(false);
     else if (draft) closeCompose();
     else if (ui.open) actions.back();
-    else document.body.classList.remove('drawer');
+    else setDrawer(false, true);
   } else if (!typing && !e.ctrlKey && !e.metaKey) {
     if (e.key === 'c') { e.preventDefault(); openCompose(); }
     if (e.key === '/') { e.preventDefault(); $('#q').focus(); }
@@ -508,6 +612,7 @@ function tick() {
   });
   if (changed) { save(); if (!ui.editing) render(); }
 }
+setDrawer(false);
 window.addEventListener('pagehide', () => { if (draft && !window.resetting) persistDraft(); });
 setInterval(tick, 30000);
 tick(); save(); render();
