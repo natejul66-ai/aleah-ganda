@@ -103,6 +103,15 @@ if (Store.get('seedVersion', 0) < 4) {
   Store.set('mail', db);
   Store.set('seedVersion', 4);
 }
+// Add the December 20 monthsary letter once, preserving any later user edits.
+if (Store.get('seedVersion', 0) < 6) {
+  if (!db.messages.some(message => message.id === 'monthsary-2026-12-20')) {
+    const monthsary = SEED.messages.find(message => message.id === 'monthsary-2026-12-20');
+    if (monthsary) db.messages.push(clone(monthsary));
+  }
+  Store.set('mail', db);
+  Store.set('seedVersion', 6);
+}
 let prefs = Object.assign({ density: 'default', collapsed: false, view: 'inbox', tab: 'primary' }, Store.get('prefs', {}));
 // First desktop visit starts with the full Gmail navigation visible. Preserve
 // the user's choice after they explicitly collapse or expand it.
