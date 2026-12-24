@@ -112,6 +112,15 @@ if (Store.get('seedVersion', 0) < 6) {
   Store.set('mail', db);
   Store.set('seedVersion', 6);
 }
+// Add the Christmas greeting once, preserving later edits to the draft.
+if (Store.get('seedVersion', 0) < 7) {
+  if (!db.messages.some(message => message.id === 'christmas-2026-12-24')) {
+    const christmas = SEED.messages.find(message => message.id === 'christmas-2026-12-24');
+    if (christmas) db.messages.push(clone(christmas));
+  }
+  Store.set('mail', db);
+  Store.set('seedVersion', 7);
+}
 let prefs = Object.assign({ density: 'default', collapsed: false, view: 'inbox', tab: 'primary' }, Store.get('prefs', {}));
 // First desktop visit starts with the full Gmail navigation visible. Preserve
 // the user's choice after they explicitly collapse or expand it.
@@ -239,10 +248,11 @@ function renderSidebar() {
     return `<div class="nav ${prefs.view === v && !ui.query && !ui.filter ? 'on' : ''}"><button data-view="${esc(v)}" title="${esc(name)}">${icon(ic)}<span>${esc(name)}</span><b>${c || ''}</b></button>${extra}</div>`;
   };
   const primary = FOLDERS.slice(0, 7).map(f => item(...f)).join('');
-  const more = FOLDERS.slice(7).map(f => item(...f)).join('')
-    + `<div class="nav"><button data-act="music" title="Music">${icon('music')}<span>Music</span></button></div>`;
+  const more = FOLDERS.slice(7).map(f => item(...f)).join('');
+  const spotify = `<div class="nav"><button data-act="music" title="Spotify" aria-label="Open Spotify">${icon('music')}<span>Spotify</span></button></div>`;
   $('#sidebar').innerHTML = `<button class="compose-btn" data-act="compose">${icon('edit')}<span>Compose</span></button>`
     + primary
+    + spotify
     + `<div class="nav more-toggle"><button data-act="toggleMore" aria-expanded="${moreExpanded}" title="${moreExpanded ? 'Show fewer folders' : 'Show more folders'}">${icon(moreExpanded ? 'up' : 'down')}<span>${moreExpanded ? 'Less' : 'More'}</span></button></div>`
     + (moreExpanded ? `<div class="more-folders">${more}</div>` : '')
     + `<h3>Labels ${btn('newLabel', 'plus', 'Create label')}</h3>`
